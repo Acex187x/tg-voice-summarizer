@@ -310,6 +310,24 @@ function chatBody(
   return body;
 }
 
+// OpenRouter answers 402 when the prepaid balance runs out (it hit $0.08 on
+// 2026-12-06). Then the same request goes straight to OpenAI on the key the
+// bot already uses for transcription and routing, so voices keep getting
+// answered until the balance is topped up. OpenAI models keep their id;
+// others (Grok, Gemini) fall back to Luna.
+const OPENAI_DIRECT_FALLBACK_MODEL = "gpt-6-luna";
+function outOfCreditsFallback<T extends ChatCompleteOpts>(opts: T, status: number): T | null {
+  if (opts.provider !== "openrouter" || status !== 402) return null;
+  const model = opts.model.startsWith("openai/")
+    ? opts.model.slice("openai/".length)
+    : OPENAI_DIRECT_FALLBACK_MODEL;
+  console.warn(
+    `OpenRouter is out of credits (402); retrying ${opts.model} as openai/${model}`,
+  );
+  // OpenAI-direct GPT-6 models only accept the default temperature.
+  return { ...opts, provider: "openai", model, temperature: 1 };
+}
+
 export async function chatComplete(opts: ChatCompleteOpts): Promise<string> {
   const { provider, model } = opts;
   const { base, key } = chatEndpoint(provider);
@@ -321,6 +339,8 @@ export async function chatComplete(opts: ChatCompleteOpts): Promise<string> {
   });
   if (!res.ok) {
     const errText = await res.text();
+    const fallback = outOfCreditsFallback(opts, res.status);
+    if (fallback) return await chatComplete(fallback);
     throw new Error(
       `Chat completion failed (provider=${provider} model=${model}): ${res.status} ${errText}`,
     );
@@ -367,6 +387,8 @@ export async function chatCompleteStream(
   });
   if (!res.ok) {
     const errText = await res.text();
+    const fallback = outOfCreditsFallback(opts, res.status);
+    if (fallback) return await chatCompleteStream(fallback);
     throw new Error(
       `Chat stream failed (provider=${provider} model=${model}): ${res.status} ${errText}`,
     );
