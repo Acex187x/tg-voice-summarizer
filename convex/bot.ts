@@ -553,10 +553,7 @@ async function handleGuestMessage(
           ctx,
           voice._id,
           summaryArgs,
-          createGuestSummaryStreamer(
-            inlineMessageId,
-            labelForMedia(media.kind),
-          ),
+          createGuestSummaryStreamer(inlineMessageId),
         )
       : await getOrGenerateSummary(ctx, voice._id, summaryArgs);
     await ctx.runMutation(internal.voiceMessages.setDisplayed, {
@@ -714,7 +711,6 @@ function labelForMedia(kind: MediaInfo["kind"]): string {
 
 function createGuestSummaryStreamer(
   inlineMessageId: string,
-  title: string,
 ): (text: string) => Promise<void> {
   let lastEditAt = 0;
   let lastEditLen = 0;
@@ -730,7 +726,7 @@ function createGuestSummaryStreamer(
     lastEditLen = text.length;
     await editGuestMessageText(
       inlineMessageId,
-      buildGuestStreamingSummaryBody(text, title),
+      buildGuestStreamingSummaryBody(text),
       { parseMode: "HTML" },
     ).catch((err) => {
       console.warn(
@@ -741,19 +737,14 @@ function createGuestSummaryStreamer(
   };
 }
 
-function buildGuestStreamingSummaryBody(
-  summary: string,
-  title: string,
-): string {
-  const escapedTitle = escapeHtml(title);
-  const header = `<b>${escapedTitle}</b>\n\n`;
+function buildGuestStreamingSummaryBody(summary: string): string {
   const suffix = "\n\n<i>Генерирую…</i>";
-  const budget = TG_TEXT_LIMIT - header.length - suffix.length - 20;
+  const budget = TG_TEXT_LIMIT - suffix.length - 20;
   const clipped =
     summary.length > budget
       ? `${summary.slice(0, Math.max(0, budget - 20))}\n...[обрезано]`
       : summary;
-  return `${header}${markdownToTelegramHtml(clipped)}${suffix}`;
+  return `${markdownToTelegramHtml(clipped)}${suffix}`;
 }
 
 async function finishGuestWithSummary(
@@ -763,7 +754,7 @@ async function finishGuestWithSummary(
   transcript: string,
   title = "Summary голосового",
 ): Promise<void> {
-  const body = buildGuestSummaryBody(summary, transcript, title);
+  const body = buildGuestSummaryBody(summary, transcript);
   if (inlineMessageId) {
     await editGuestMessageText(inlineMessageId, body, { parseMode: "HTML" });
     return;
@@ -780,22 +771,20 @@ async function finishGuestWithSummary(
   });
 }
 
-function buildGuestSummaryBody(
-  summary: string,
-  transcript: string,
-  title: string,
-): string {
-  const escapedTitle = escapeHtml(title);
-  const header = `<b>${escapedTitle}</b>\n\n`;
+function buildGuestSummaryBody(summary: string, transcript: string): string {
   const renderBody = (summaryText: string, transcriptText: string | null) => {
     const summaryHtml = markdownToTelegramHtml(summaryText);
-    if (!transcriptText) return `${header}${summaryHtml}`;
-    return `${header}${summaryHtml}\n\n<blockquote expandable>${escapeHtml(transcriptText)}</blockquote>`;
+    if (!transcriptText) return summaryHtml;
+    return `${summaryHtml}\n\n<blockquote expandable>${escapeHtml(transcriptText)}</blockquote>`;
   };
 
   let body = renderBody(summary, transcript);
   if (body.length > TG_TEXT_LIMIT) {
-    const transcriptBudget = Math.max(0, TG_TEXT_LIMIT - header.length - 1500);
+    const quoteOverhead = "\n\n<blockquote expandable></blockquote>".length;
+    const transcriptBudget = Math.max(
+      0,
+      TG_TEXT_LIMIT - markdownToTelegramHtml(summary).length - quoteOverhead,
+    );
     const clippedTranscript =
       transcript.length > transcriptBudget
         ? `${transcript.slice(0, Math.max(0, transcriptBudget - 20))}\n...[обрезано]`
@@ -806,7 +795,7 @@ function buildGuestSummaryBody(
     body = renderBody(summary, null);
   }
   if (body.length > TG_TEXT_LIMIT) {
-    const summaryBudget = Math.max(0, TG_TEXT_LIMIT - header.length - 30);
+    const summaryBudget = Math.max(0, TG_TEXT_LIMIT - 30);
     const clippedSummary =
       summary.length > summaryBudget
         ? `${summary.slice(0, Math.max(0, summaryBudget - 20))}\n...[обрезано]`
@@ -822,7 +811,7 @@ async function finishGuestWithText(
   text: string,
   title = "Сукаризатор",
 ): Promise<void> {
-  const body = buildGuestTextBody(text, title);
+  const body = buildGuestTextBody(text);
   if (inlineMessageId) {
     await editGuestMessageText(inlineMessageId, body, { parseMode: "HTML" });
     return;
@@ -835,7 +824,7 @@ async function answerGuestWithText(
   text: string,
   title = "Сукаризатор",
 ): Promise<void> {
-  const body = buildGuestTextBody(text, title);
+  const body = buildGuestTextBody(text);
   await answerGuestQuery(guestQueryId, {
     type: "article",
     id: "voice_transcript",
@@ -848,14 +837,13 @@ async function answerGuestWithText(
   });
 }
 
-function buildGuestTextBody(text: string, title: string): string {
-  const escapedTitle = escapeHtml(title);
-  const quoteBudget = TG_TEXT_LIMIT - escapedTitle.length - 80;
+function buildGuestTextBody(text: string): string {
+  const quoteBudget = TG_TEXT_LIMIT - 80;
   const clipped =
     text.length > quoteBudget
       ? `${text.slice(0, Math.max(0, quoteBudget - 20))}\n...[обрезано]`
       : text;
-  return `<b>${escapedTitle}</b>\n\n<blockquote expandable>${escapeHtml(clipped)}</blockquote>`;
+  return `<blockquote expandable>${escapeHtml(clipped)}</blockquote>`;
 }
 
 async function handleVoice(
