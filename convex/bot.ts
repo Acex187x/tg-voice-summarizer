@@ -780,7 +780,11 @@ function buildGuestSummaryBody(summary: string, transcript: string): string {
 
   let body = renderBody(summary, transcript);
   if (body.length > TG_TEXT_LIMIT) {
-    const transcriptBudget = Math.max(0, TG_TEXT_LIMIT - 1500);
+    const quoteOverhead = "\n\n<blockquote expandable></blockquote>".length;
+    const transcriptBudget = Math.max(
+      0,
+      TG_TEXT_LIMIT - markdownToTelegramHtml(summary).length - quoteOverhead,
+    );
     const clippedTranscript =
       transcript.length > transcriptBudget
         ? `${transcript.slice(0, Math.max(0, transcriptBudget - 20))}\n...[обрезано]`
@@ -807,7 +811,7 @@ async function finishGuestWithText(
   text: string,
   title = "Сукаризатор",
 ): Promise<void> {
-  const body = buildGuestTextBody(text, title);
+  const body = buildGuestTextBody(text);
   if (inlineMessageId) {
     await editGuestMessageText(inlineMessageId, body, { parseMode: "HTML" });
     return;
@@ -820,7 +824,7 @@ async function answerGuestWithText(
   text: string,
   title = "Сукаризатор",
 ): Promise<void> {
-  const body = buildGuestTextBody(text, title);
+  const body = buildGuestTextBody(text);
   await answerGuestQuery(guestQueryId, {
     type: "article",
     id: "voice_transcript",
@@ -833,14 +837,13 @@ async function answerGuestWithText(
   });
 }
 
-function buildGuestTextBody(text: string, title: string): string {
-  const escapedTitle = escapeHtml(title);
-  const quoteBudget = TG_TEXT_LIMIT - escapedTitle.length - 80;
+function buildGuestTextBody(text: string): string {
+  const quoteBudget = TG_TEXT_LIMIT - 80;
   const clipped =
     text.length > quoteBudget
       ? `${text.slice(0, Math.max(0, quoteBudget - 20))}\n...[обрезано]`
       : text;
-  return `<b>${escapedTitle}</b>\n\n<blockquote expandable>${escapeHtml(clipped)}</blockquote>`;
+  return `<blockquote expandable>${escapeHtml(clipped)}</blockquote>`;
 }
 
 async function handleVoice(
